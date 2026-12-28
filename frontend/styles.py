@@ -13,7 +13,7 @@ PRISM_LOGO_SVG = (
     '<path d="M18 7V25" stroke="white" stroke-width="1.6" stroke-opacity="0.75"/>'
     '<path d="M18 16L25.5 25" stroke="#A5B4FC" stroke-width="1.5"/>'
     '</svg>'
-)
+).strip()
 
 _ICONS = {
     "home": '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
