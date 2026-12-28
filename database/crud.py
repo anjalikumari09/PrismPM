@@ -1,6 +1,7 @@
 """Workspace-scoped CRUD operations for PrismPM."""
 
 from typing import Dict, List, Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import models
 
@@ -75,11 +76,55 @@ def save_feedback_batch(db: Session, workspace_id: str, records: List[Dict]) -> 
     return created
 
 
-def get_feedback(db: Session, workspace_id: str, include_duplicates: bool = False, limit: int = 500) -> List[models.Feedback]:
+def get_feedback(
+    db: Session,
+    workspace_id: str,
+    include_duplicates: bool = False,
+    limit: Optional[int] = None,
+    offset: int = 0,
+) -> List[models.Feedback]:
     q = db.query(models.Feedback).filter(models.Feedback.workspace_id == workspace_id)
     if not include_duplicates:
         q = q.filter(models.Feedback.is_duplicate == False)  # noqa: E712
-    return q.order_by(models.Feedback.created_at.desc()).limit(limit).all()
+    q = q.order_by(models.Feedback.created_at.desc()).offset(offset)
+    if limit is not None:
+        q = q.limit(limit)
+    return q.all()
+
+
+def get_feedback_stats(db: Session, workspace_id: str) -> Dict:
+    """Compute exact feedback & sentiment totals in SQL over ALL non-duplicate rows."""
+    base = db.query(models.Feedback).filter(
+        models.Feedback.workspace_id == workspace_id,
+        models.Feedback.is_duplicate == False,  # noqa: E712
+    )
+    total_feedback = base.count()
+    unique_customers = (
+        db.query(func.count(func.distinct(func.coalesce(models.Feedback.customer_id, models.Feedback.feedback_id))))
+        .filter(
+            models.Feedback.workspace_id == workspace_id,
+            models.Feedback.is_duplicate == False,  # noqa: E712
+        )
+        .scalar()
+        or 0
+    )
+    rows = (
+        db.query(models.Feedback.sentiment, func.count(models.Feedback.feedback_id))
+        .filter(
+            models.Feedback.workspace_id == workspace_id,
+            models.Feedback.is_duplicate == False,  # noqa: E712
+        )
+        .group_by(models.Feedback.sentiment)
+        .all()
+    )
+    counts = {(sent or "neutral"): cnt for sent, cnt in rows}
+    return {
+        "total_feedback": total_feedback,
+        "unique_customers": unique_customers,
+        "positive_count": counts.get("positive", 0),
+        "negative_count": counts.get("negative", 0),
+        "neutral_count": counts.get("neutral", 0),
+    }
 
 
 def get_feedback_by_ids(db: Session, workspace_id: str, feedback_ids: List[str]) -> List[models.Feedback]:
@@ -139,10 +184,11 @@ def get_features(db: Session, workspace_id: str) -> List[models.FeatureRequest]:
 
 
 def get_priorities(db: Session, workspace_id: str) -> List[models.Priority]:
+    effective_score = func.coalesce(models.Priority.pm_override_score, models.Priority.priority_score)
     return (
         db.query(models.Priority)
         .filter(models.Priority.workspace_id == workspace_id)
-        .order_by(models.Priority.priority_score.desc())
+        .order_by(effective_score.desc(), models.Priority.priority_score.desc())
         .all()
     )
 

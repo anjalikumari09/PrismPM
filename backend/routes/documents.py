@@ -297,16 +297,17 @@ def get_executive_summary(
     db: Session = Depends(get_db),
 ):
     require_workspace_access(db, workspace_id, current_user)
-    fb_rows = crud.get_feedback(db, workspace_id, include_duplicates=False, limit=2000)
+    stats = crud.get_feedback_stats(db, workspace_id)
     themes = crud.get_themes(db, workspace_id)
     priorities = crud.get_priorities(db, workspace_id)
     metrics = crud.get_analytics_metrics(db, workspace_id)
 
-    unique_customers = len({f.customer_id or f.feedback_id for f in fb_rows})
+    total_feedback = stats["total_feedback"]
+    unique_customers = stats["unique_customers"]
     sentiment_breakdown = {
-        "positive": sum(1 for f in fb_rows if f.sentiment == "positive"),
-        "negative": sum(1 for f in fb_rows if f.sentiment == "negative"),
-        "neutral": sum(1 for f in fb_rows if f.sentiment == "neutral"),
+        "positive": stats["positive_count"],
+        "negative": stats["negative_count"],
+        "neutral": stats["neutral_count"],
     }
     top_themes = [
         {"theme_name": t.theme_name, "unique_customers": t.unique_customer_count, "mentions": t.mention_count, "negative_ratio": t.negative_ratio}
@@ -327,7 +328,7 @@ def get_executive_summary(
 
     md_lines = [
         "# PrismPM Executive Summary",
-        f"- **Feedback Analyzed:** {len(fb_rows)} items from **{unique_customers}** unique customers",
+        f"- **Feedback Analyzed:** {total_feedback} items from **{unique_customers}** unique customers",
         f"- **Sentiment:** {sentiment_breakdown['negative']} Negative | {sentiment_breakdown['neutral']} Neutral | {sentiment_breakdown['positive']} Positive",
         "\n## Top Customer Pain Points & Themes",
     ]
@@ -343,7 +344,7 @@ def get_executive_summary(
 
     return ExecutiveSummaryOut(
         workspace_id=workspace_id,
-        total_feedback=len(fb_rows),
+        total_feedback=total_feedback,
         unique_customers=unique_customers,
         sentiment_breakdown=sentiment_breakdown,
         top_themes=top_themes,

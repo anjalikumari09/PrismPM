@@ -13,17 +13,18 @@ def answer_pm_question(db: Session, workspace_id: str, question: str, top_k: int
     1. Structured SQL counts/rankings (exact numbers, never hallucinated from chunks).
     2. RAG vector retrieval for qualitative customer quotes and citations.
     """
-    feedback_rows = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=False, limit=1000)
+    stats = crud.get_feedback_stats(db, workspace_id=workspace_id)
     themes = crud.get_themes(db, workspace_id=workspace_id)
     priorities = crud.get_priorities(db, workspace_id=workspace_id)
     metrics = crud.get_analytics_metrics(db, workspace_id=workspace_id)
 
-    unique_customers = len({fb.customer_id or fb.feedback_id for fb in feedback_rows})
-    neg_count = sum(1 for fb in feedback_rows if fb.sentiment == "negative")
-    pos_count = sum(1 for fb in feedback_rows if fb.sentiment == "positive")
+    total_feedback = stats["total_feedback"]
+    unique_customers = stats["unique_customers"]
+    neg_count = stats["negative_count"]
+    pos_count = stats["positive_count"]
 
     structured_stats = {
-        "total_feedback": len(feedback_rows),
+        "total_feedback": total_feedback,
         "unique_customers": unique_customers,
         "negative_count": neg_count,
         "positive_count": pos_count,
@@ -69,7 +70,7 @@ def answer_pm_question(db: Session, workspace_id: str, question: str, top_k: int
     prompt = (
         f"PM Question: {question}\n\n"
         f"Structured Workspace Stats (exact):\n"
-        f"- Total Feedback: {len(feedback_rows)} from {unique_customers} unique customers\n"
+        f"- Total Feedback: {total_feedback} from {unique_customers} unique customers\n"
         f"- Negative: {neg_count}, Positive: {pos_count}\n"
         f"- Top Themes: {theme_block or 'Not analyzed yet'}\n"
         f"- Top Priorities: {priority_block or 'Not prioritized yet'}\n"
@@ -84,7 +85,7 @@ def answer_pm_question(db: Session, workspace_id: str, question: str, top_k: int
 
     # Grounded deterministic fallback answer
     lines = [
-        f"Based on **{len(feedback_rows)}** feedback items from **{unique_customers}** unique customers "
+        f"Based on **{total_feedback}** feedback items from **{unique_customers}** unique customers "
         f"({neg_count} negative, {pos_count} positive):"
     ]
     if structured_stats["top_themes"]:

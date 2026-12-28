@@ -1,10 +1,13 @@
 """Workspace-isolated vector store backed by ChromaDB with in-memory fallback."""
 
+import logging
 import math
 import re
 from typing import Dict, List
 from backend.config import CHROMA_PERSIST_DIR
-from rag.embeddings import embed_texts
+from rag.embeddings import active_embedding_tag, embed_texts
+
+logger = logging.getLogger(__name__)
 
 # In-memory fallback store keyed by collection_name
 _MEMORY_STORE: Dict[str, List[Dict]] = {}
@@ -23,9 +26,11 @@ def _get_chroma_client():
         return None
 
 
-def _collection_name(workspace_id: str) -> str:
-    safe = re.sub(r"[^a-zA-Z0-9_-]", "_", workspace_id)
-    return f"ws_{safe}"[:60]
+def _collection_name(workspace_id: str, embedding_tag: str = "") -> str:
+    safe_ws = re.sub(r"[^a-zA-Z0-9_-]", "_", workspace_id)
+    tag = embedding_tag or active_embedding_tag()
+    # Keep within Chroma's 63-char collection name limit while separating per embedding model
+    return f"ws_{safe_ws[:24]}__{tag[:28]}"[:60]
 
 
 def _cosine(a: List[float], b: List[float]) -> float:
@@ -41,9 +46,9 @@ def upsert_chunks(workspace_id: str, chunks: List[Dict]) -> int:
     """Upsert chunks into the workspace's isolated vector collection."""
     if not chunks:
         return 0
-    col_name = _collection_name(workspace_id)
     texts = [c["text"] for c in chunks]
     embeddings = embed_texts(texts)
+    col_name = _collection_name(workspace_id, f"{active_embedding_tag()}_{len(embeddings[0])}")
 
     client = _get_chroma_client()
     if client is not None:
@@ -56,8 +61,8 @@ def upsert_chunks(workspace_id: str, chunks: List[Dict]) -> int:
                 metadatas=[c["metadata"] for c in chunks],
             )
             return len(chunks)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("ChromaDB upsert failed for collection %s, using memory store: %s", col_name, exc)
 
     # Fallback in-memory store
     bucket = _MEMORY_STORE.setdefault(col_name, [])
@@ -73,8 +78,8 @@ def upsert_chunks(workspace_id: str, chunks: List[Dict]) -> int:
 
 def query_chunks(workspace_id: str, query_text: str, top_k: int = 6) -> List[Dict]:
     """Query top_k relevant chunks strictly within workspace_id."""
-    col_name = _collection_name(workspace_id)
     q_emb = embed_texts([query_text])[0]
+    col_name = _collection_name(workspace_id, f"{active_embedding_tag()}_{len(q_emb)}")
 
     client = _get_chroma_client()
     if client is not None:
@@ -101,8 +106,8 @@ def query_chunks(workspace_id: str, query_text: str, top_k: int = 6) -> List[Dic
                     }
                 )
             return results
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("ChromaDB upsert failed for collection %s, using memory store: %s", col_name, exc)
 
     bucket = _MEMORY_STORE.get(col_name, [])
     scored = []

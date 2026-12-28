@@ -20,7 +20,7 @@ router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["Feedback & Analyt
 
 
 def _existing_customer_keys(db: Session, workspace_id: str) -> set:
-    existing = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=True, limit=5000)
+    existing = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=True)
     keys = set()
     for fb in existing:
         cid = (fb.customer_id or f"anon:{fb.source}").strip().lower()
@@ -99,11 +99,13 @@ def list_feedback(
     theme_id: Optional[str] = Query(default=None),
     sentiment: Optional[str] = Query(default=None),
     include_duplicates: bool = Query(default=False),
+    limit: Optional[int] = Query(default=None, ge=1),
+    offset: int = Query(default=0, ge=0),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     require_workspace_access(db, workspace_id, current_user)
-    rows = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=include_duplicates, limit=1000)
+    rows = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=include_duplicates, limit=limit, offset=offset)
     if theme_id:
         rows = [r for r in rows if r.theme_id == theme_id]
     if sentiment:

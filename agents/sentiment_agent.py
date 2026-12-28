@@ -1,4 +1,4 @@
-"""Sentiment Analysis Agent."""
+"""Sentiment Analysis Agent with strong star-rating calibration."""
 
 import re
 from typing import Dict, Optional
@@ -20,7 +20,8 @@ TOKEN_RE = re.compile(r"[a-z0-9']+")
 def analyze_sentiment(text: str, rating: Optional[int] = None) -> Dict:
     """
     Classify feedback sentiment into positive, negative, or neutral with a score in [-1, 1].
-    Combines lexical cues, negation awareness, and explicit star rating when available.
+    Gives explicit star ratings strong priority when present so 1-2 star reviews are not
+    misclassified as positive and 5-star reviews are not misclassified as negative.
     """
     tokens = TOKEN_RE.findall((text or "").lower())
     pos_hits = 0
@@ -39,28 +40,35 @@ def analyze_sentiment(text: str, rating: Optional[int] = None) -> Dict:
             else:
                 neg_hits += 1
 
-    # Feature requests without strong complaints or praise lean neutral
     req_hits = sum(1 for t in tokens if t in REQUEST_WORDS)
 
-    score = 0.0
+    text_score = 0.0
     if pos_hits + neg_hits > 0:
-        score = (pos_hits - neg_hits) / (pos_hits + neg_hits + 1.0)
+        text_score = (pos_hits - neg_hits) / (pos_hits + neg_hits + 1.0)
 
+    # Strong star-rating calibration when rating is provided
     if rating is not None:
         if rating <= 2:
-            score = min(score, -0.35) if score < 0.2 else score - 0.3
-        elif rating >= 4 and neg_hits == 0:
-            score = max(score, 0.45)
+            score = round(min(-0.45, text_score - 0.5), 3)
+            return {"sentiment": "negative", "score": max(-1.0, score)}
+        if rating == 5:
+            score = round(max(0.5, text_score + 0.4), 3)
+            return {"sentiment": "positive", "score": min(1.0, score)}
+        if rating == 4:
+            if neg_hits >= 3 and pos_hits == 0:
+                return {"sentiment": "neutral", "score": round(max(-0.1, text_score), 3)}
+            score = round(max(0.35, text_score + 0.25), 3)
+            return {"sentiment": "positive", "score": min(1.0, score)}
 
     # Pure polite feature request with rating 3 or no negative words
     if neg_hits == 0 and pos_hits <= 1 and req_hits >= 1 and (rating is None or rating == 3):
-        return {"sentiment": "neutral", "score": round(score, 3)}
+        return {"sentiment": "neutral", "score": round(text_score, 3)}
 
-    if score >= 0.2:
+    if text_score >= 0.2:
         label = "positive"
-    elif score <= -0.15:
+    elif text_score <= -0.15:
         label = "negative"
     else:
         label = "neutral"
 
-    return {"sentiment": label, "score": round(score, 3)}
+    return {"sentiment": label, "score": round(text_score, 3)}

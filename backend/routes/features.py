@@ -26,7 +26,7 @@ def run_analysis(
     db: Session = Depends(get_db),
 ):
     require_workspace_access(db, workspace_id, current_user)
-    fb_rows = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=False, limit=2000)
+    fb_rows = crud.get_feedback(db, workspace_id=workspace_id, include_duplicates=False)
     if not fb_rows:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No feedback in workspace to analyze")
 

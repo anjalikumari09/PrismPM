@@ -1,13 +1,39 @@
-"""Embedding provider with Gemini, OpenAI, and deterministic local fallback."""
+"""Embedding provider with Gemini, OpenAI, batching, error logging, and local fallback."""
 
 import hashlib
+import logging
 import math
 import re
-from typing import List
-from backend.config import GEMINI_API_KEY, OPENAI_API_KEY
+from typing import List, Optional
+from backend.config import (
+    GEMINI_API_KEY,
+    GEMINI_EMBEDDING_MODEL,
+    OPENAI_API_KEY,
+    OPENAI_EMBEDDING_MODEL,
+)
+
+logger = logging.getLogger(__name__)
 
 LOCAL_DIM = 256
+EMBED_BATCH_SIZE = 50
 TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+_LAST_EMBEDDING_ERROR: Optional[str] = None
+
+
+def get_last_embedding_error() -> Optional[str]:
+    return _LAST_EMBEDDING_ERROR
+
+
+def active_embedding_tag() -> str:
+    """Return a collection-safe identifier for the active embedding model."""
+    if GEMINI_API_KEY:
+        raw = f"gemini_{GEMINI_EMBEDDING_MODEL}"
+    elif OPENAI_API_KEY:
+        raw = f"openai_{OPENAI_EMBEDDING_MODEL}"
+    else:
+        raw = f"local_{LOCAL_DIM}"
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", raw)[:32]
 
 
 def _local_hash_embedding(text: str, dim: int = LOCAL_DIM) -> List[float]:
@@ -27,8 +53,14 @@ def _local_hash_embedding(text: str, dim: int = LOCAL_DIM) -> List[float]:
     return [v / norm for v in vec]
 
 
-def embed_texts(texts: List[str]) -> List[List[float]]:
-    """Generate embeddings using Gemini API, OpenAI API, or local deterministic fallback."""
+def _gemini_model_path(name: str) -> str:
+    return name if name.startswith("models/") else f"models/{name}"
+
+
+def embed_texts(texts: List[str], batch_size: int = EMBED_BATCH_SIZE) -> List[List[float]]:
+    """Generate embeddings in batches using Gemini API, OpenAI API, or local fallback."""
+    global _LAST_EMBEDDING_ERROR
+    _LAST_EMBEDDING_ERROR = None
     if not texts:
         return []
 
@@ -36,20 +68,39 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
         try:
             import google.generativeai as genai
             genai.configure(api_key=GEMINI_API_KEY)
-            res = genai.embed_content(model="models/text-embedding-004", content=texts)
-            emb = res.get("embedding")
-            if emb and isinstance(emb[0], list):
-                return emb
-        except Exception:
-            pass
+            model_path = _gemini_model_path(GEMINI_EMBEDDING_MODEL)
+            all_embeddings: List[List[float]] = []
+            for start in range(0, len(texts), batch_size):
+                batch = texts[start : start + batch_size]
+                res = genai.embed_content(model=model_path, content=batch)
+                emb = res.get("embedding")
+                if not emb:
+                    raise ValueError("Empty embedding response from Gemini API")
+                if isinstance(emb[0], list):
+                    all_embeddings.extend(emb)
+                else:
+                    all_embeddings.append(emb)
+            if len(all_embeddings) == len(texts):
+                return all_embeddings
+            raise ValueError(f"Expected {len(texts)} embeddings, got {len(all_embeddings)}")
+        except Exception as exc:
+            _LAST_EMBEDDING_ERROR = f"Gemini embedding failed ({GEMINI_EMBEDDING_MODEL}): {exc}"
+            logger.warning(_LAST_EMBEDDING_ERROR)
 
     if OPENAI_API_KEY:
         try:
             from openai import OpenAI
             client = OpenAI(api_key=OPENAI_API_KEY)
-            resp = client.embeddings.create(model="text-embedding-3-small", input=texts)
-            return [item.embedding for item in resp.data]
-        except Exception:
-            pass
+            all_embeddings = []
+            for start in range(0, len(texts), batch_size):
+                batch = texts[start : start + batch_size]
+                resp = client.embeddings.create(model=OPENAI_EMBEDDING_MODEL, input=batch)
+                all_embeddings.extend([item.embedding for item in resp.data])
+            if len(all_embeddings) == len(texts):
+                return all_embeddings
+            raise ValueError(f"Expected {len(texts)} embeddings, got {len(all_embeddings)}")
+        except Exception as exc:
+            _LAST_EMBEDDING_ERROR = f"OpenAI embedding failed ({OPENAI_EMBEDDING_MODEL}): {exc}"
+            logger.warning(_LAST_EMBEDDING_ERROR)
 
     return [_local_hash_embedding(t) for t in texts]
