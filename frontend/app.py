@@ -46,6 +46,26 @@ NAV_ITEMS = [
 ]
 
 
+def clear_user_session(state=None) -> None:
+    """Clear all user-specific and workspace-specific keys from session state."""
+    target = state if state is not None else st.session_state
+    prefixes = ("cfg_", "bulk_", "prd_edit_", "dl_prd_", "home_", "chip_")
+    explicit_keys = {
+        "token",
+        "user",
+        "nav_page",
+        "chat_history",
+        "selected_problem_theme",
+        "last_analysis_ts",
+        "token_usage_log",
+        "active_ws_select",
+    }
+    for k in list(target.keys()):
+        if k in explicit_keys or any(k.startswith(p) for p in prefixes):
+            del target[k]
+    target["token"] = None
+    target["user"] = None
+    target["nav_page"] = "Home / Dashboard"
 def api_call(method: str, path: str, **kwargs):
     headers = kwargs.pop("headers", {})
     token = st.session_state.get("token")
@@ -159,9 +179,7 @@ def render_sidebar(user: dict, workspaces: list):
             """
         )
         if st.button("Sign Out", key="sidebar_signout"):
-            st.session_state["token"] = None
-            st.session_state["user"] = None
-            st.session_state["nav_page"] = "Home / Dashboard"
+            clear_user_session()
             st.experimental_rerun()
 
     return selected_ws

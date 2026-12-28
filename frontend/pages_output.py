@@ -213,6 +213,15 @@ def page_product_roadmap(api_call, workspace: dict, user: dict):
             st.experimental_rerun()
 
 
+def get_workspace_chat_history(state, workspace_id: str) -> list:
+    """Return mutable chat history list scoped strictly to workspace_id."""
+    chat_map = state.get("chat_history")
+    if not isinstance(chat_map, dict):
+        chat_map = {}
+        state["chat_history"] = chat_map
+    return chat_map.setdefault(workspace_id, [])
+
+
 def page_ai_assistant(api_call, workspace: dict, user: dict):
     ws_id = workspace["workspace_id"]
     render_page_header(
@@ -223,8 +232,7 @@ def page_ai_assistant(api_call, workspace: dict, user: dict):
         st.session_state.get("last_analysis_ts"),
     )
 
-    if "chat_history" not in st.session_state:
-        st.session_state["chat_history"] = []
+    ws_history = get_workspace_chat_history(st.session_state, ws_id)
 
     st.markdown("**Suggested Questions**")
     chips = [
@@ -251,12 +259,12 @@ def page_ai_assistant(api_call, workspace: dict, user: dict):
         if ans:
             ev_txt = " ".join(c.get("excerpt", "") for c in ans.get("citations", []))
             record_token_usage("AI Assistant Chat", f"{final_q} {ev_txt}", ans.get("answer", ""))
-            st.session_state["chat_history"].append({"q": final_q, "a": ans})
+            ws_history.append({"q": final_q, "a": ans})
 
-    if not st.session_state["chat_history"]:
+    if not ws_history:
         st.info("Click a suggested question above or ask your own question to start chatting with PRISM PM.")
     else:
-        for idx, turn in enumerate(reversed(st.session_state["chat_history"])):
+        for idx, turn in enumerate(reversed(ws_history)):
             st.markdown(f'<div class="prism-chat-user"><b>You:</b> {escape_html(turn["q"])}</div>', unsafe_allow_html=True)
             ans = turn["a"]
             st.markdown(f'<div class="prism-chat-ai">{ans["answer"]}</div>', unsafe_allow_html=True)

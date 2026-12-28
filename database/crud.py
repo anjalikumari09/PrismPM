@@ -159,6 +159,24 @@ def get_user_stories_for_prd(db: Session, workspace_id: str, prd_id: str) -> Lis
     )
 
 
+def delete_prd(db: Session, workspace_id: str, prd_id: str) -> bool:
+    """Delete a PRD and its associated user stories atomically."""
+    prd = (
+        db.query(models.PRD)
+        .filter(models.PRD.workspace_id == workspace_id, models.PRD.prd_id == prd_id)
+        .first()
+    )
+    if not prd:
+        return False
+    db.query(models.UserStory).filter(
+        models.UserStory.workspace_id == workspace_id,
+        models.UserStory.prd_id == prd_id,
+    ).delete(synchronize_session=False)
+    db.delete(prd)
+    db.commit()
+    return True
+
+
 def get_roadmap(db: Session, workspace_id: str) -> List[models.RoadmapItem]:
     return (
         db.query(models.RoadmapItem)
