@@ -458,6 +458,10 @@ def page_feature_requests(api_call, workspace: dict, user: dict):
     if status_f != "All":
         filtered = [f for f in filtered if f.get("status") == status_f]
 
+    if not filtered:
+        st.info("No feature requests match the current search or status filter.")
+        return
+
     max_cust = max((f["unique_customer_count"] for f in features), default=1) or 1
     for feat in filtered:
         pct = int((feat["unique_customer_count"] / max_cust) * 100)
@@ -565,7 +569,7 @@ def page_prioritization(api_call, workspace: dict, user: dict):
             "PM Override Score (0–100)",
             min_value=0.0,
             max_value=100.0,
-            value=float(chosen.get("pm_override_score") or chosen["priority_score"]),
+            value=float(chosen["pm_override_score"] if chosen.get("pm_override_score") is not None else chosen["priority_score"]),
         )
         approval = col_b.selectbox(
             "PM Decision",

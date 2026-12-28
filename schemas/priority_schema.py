@@ -1,6 +1,6 @@
 """Prioritization and scoring framework schemas."""
 
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -35,5 +35,5 @@ class PriorityOverrideIn(BaseModel):
     customer_impact: Optional[float] = Field(default=None, ge=1.0, le=10.0)
     business_value: Optional[float] = Field(default=None, ge=1.0, le=10.0)
     implementation_effort: Optional[float] = Field(default=None, ge=1.0, le=10.0)
-    pm_approved: Optional[str] = None  # pending, approved, rejected
+    pm_approved: Optional[Literal["pending", "approved", "rejected"]] = None
     pm_notes: Optional[str] = None

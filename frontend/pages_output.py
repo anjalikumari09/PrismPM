@@ -225,8 +225,10 @@ def page_product_roadmap(api_call, workspace: dict, user: dict):
     rm_title = st.selectbox("Select Roadmap Item", [r["feature_title"] for r in roadmap])
     rm_item = next(r for r in roadmap if r["feature_title"] == rm_title)
     c1, c2 = st.columns(2)
+    statuses = ["planned", "approved", "in_progress", "shipped"]
+    saved_status = rm_item.get("status", "planned")
     new_q = c1.selectbox("Move to Quarter", quarters, index=quarters.index(rm_item["quarter"]) if rm_item["quarter"] in quarters else 0)
-    new_st = c2.selectbox("Status", ["planned", "approved", "in_progress", "shipped"])
+    new_st = c2.selectbox("Status", statuses, index=statuses.index(saved_status) if saved_status in statuses else 0)
     if st.button("Update Roadmap Item"):
         updated = api_call("PATCH", f"/workspaces/{ws_id}/roadmap/{rm_item['roadmap_id']}", json={"quarter": new_q, "status": new_st})
         if updated:

@@ -6,7 +6,10 @@ from docx import Document
 
 
 def load_docx_bytes(content: bytes, default_source: str = "docx_transcript") -> List[Dict]:
-    doc = Document(io.BytesIO(content))
+    try:
+        doc = Document(io.BytesIO(content))
+    except Exception as exc:
+        raise ValueError(f"Invalid or corrupt DOCX file: {exc}") from exc
     records: List[Dict] = []
     for para in doc.paragraphs:
         text = para.text.strip()
