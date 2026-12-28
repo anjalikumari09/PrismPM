@@ -19,6 +19,7 @@ from schemas.prd_schema import (
     ExecutiveSummaryOut,
     PRDGenerateIn,
     PRDOut,
+    PRDUpdateIn,
     UserStoryOut,
 )
 
@@ -47,6 +48,8 @@ def create_prd(
             "feedback_id": fb.feedback_id,
             "customer_id": fb.customer_id,
             "source": fb.source,
+            "sentiment": fb.sentiment,
+            "rating": fb.rating,
             "feedback_text": fb.feedback_text,
         }
         for fb in evidence_rows
@@ -78,6 +81,7 @@ def create_prd(
         requirements=generated.get("requirements", []),
         success_metrics=generated.get("success_metrics", []),
         evidence_citations=generated.get("evidence_citations", []),
+        generation_source=generated.get("generation_source", "template"),
     )
     db.add(prd_obj)
     db.flush()
@@ -114,6 +118,8 @@ def create_prd(
         requirements=prd_obj.requirements,
         success_metrics=prd_obj.success_metrics,
         evidence_citations=prd_obj.evidence_citations,
+        generation_source=prd_obj.generation_source,
+        markdown_content=prd_obj.markdown_content,
         user_stories=[UserStoryOut.model_validate(s) for s in story_objs],
         status=prd_obj.status,
         created_at=prd_obj.created_at,
@@ -143,12 +149,57 @@ def list_prds(
                 requirements=p.requirements,
                 success_metrics=p.success_metrics,
                 evidence_citations=p.evidence_citations,
+                generation_source=getattr(p, "generation_source", "template"),
+                markdown_content=getattr(p, "markdown_content", None),
                 user_stories=[UserStoryOut.model_validate(s) for s in stories],
                 status=p.status,
                 created_at=p.created_at,
             )
         )
     return out
+
+
+@router.patch("/prds/{prd_id}", response_model=PRDOut)
+def update_prd(
+    workspace_id: str,
+    prd_id: str,
+    payload: PRDUpdateIn,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_workspace_access(db, workspace_id, current_user)
+    p = (
+        db.query(models.PRD)
+        .filter(models.PRD.workspace_id == workspace_id, models.PRD.prd_id == prd_id)
+        .first()
+    )
+    if not p:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PRD not found")
+    if payload.markdown_content is not None:
+        p.markdown_content = payload.markdown_content
+    if payload.status is not None:
+        p.status = payload.status
+    db.commit()
+    db.refresh(p)
+    stories = crud.get_user_stories_for_prd(db, workspace_id, p.prd_id)
+    crud.log_audit(db, workspace_id, current_user.email, "prd_updated", p.title)
+    return PRDOut(
+        prd_id=p.prd_id,
+        workspace_id=p.workspace_id,
+        feature_id=p.feature_id,
+        title=p.title,
+        problem_statement=p.problem_statement,
+        goals=p.goals,
+        non_goals=p.non_goals,
+        requirements=p.requirements,
+        success_metrics=p.success_metrics,
+        evidence_citations=p.evidence_citations,
+        generation_source=getattr(p, "generation_source", "template"),
+        markdown_content=getattr(p, "markdown_content", None),
+        user_stories=[UserStoryOut.model_validate(s) for s in stories],
+        status=p.status,
+        created_at=p.created_at,
+    )
 
 
 @router.post("/roadmap/generate", response_model=List[RoadmapItemOut])

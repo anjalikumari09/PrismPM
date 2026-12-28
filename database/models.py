@@ -153,6 +153,8 @@ class PRD(Base):
     requirements = Column(JSON, default=list, nullable=False)
     success_metrics = Column(JSON, default=list, nullable=False)
     evidence_citations = Column(JSON, default=list, nullable=False)
+    generation_source = Column(String(32), default="template", nullable=False)
+    markdown_content = Column(Text, nullable=True)
     status = Column(String(32), default="draft", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

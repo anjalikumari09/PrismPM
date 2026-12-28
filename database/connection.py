@@ -1,7 +1,7 @@
 """SQLAlchemy database connection and session management."""
 
 import os
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./prismpm.db")
@@ -23,6 +23,14 @@ def get_db():
 
 
 def init_db():
-    """Create all database tables if they do not exist."""
+    """Create all database tables if they do not exist and apply safe column migrations."""
     from database import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    if "prds" in inspector.get_table_names():
+        existing_cols = {c["name"] for c in inspector.get_columns("prds")}
+        with engine.begin() as conn:
+            if "generation_source" not in existing_cols:
+                conn.execute(text("ALTER TABLE prds ADD COLUMN generation_source VARCHAR(32) NOT NULL DEFAULT 'template'"))
+            if "markdown_content" not in existing_cols:
+                conn.execute(text("ALTER TABLE prds ADD COLUMN markdown_content TEXT"))

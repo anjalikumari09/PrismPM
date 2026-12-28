@@ -65,13 +65,22 @@ def page_prd_generator(api_call, workspace: dict, user: dict):
         return
 
     for idx, prd in enumerate(prds):
-        with st.expander(f"{prd['title']} • {prd['created_at'][:10]}", expanded=(idx == 0)):
+        gen_src = prd.get("generation_source", "template")
+        src_badge = (
+            '<span class="prism-badge prism-badge-green">LLM Generated</span>'
+            if gen_src == "llm"
+            else '<span class="prism-badge prism-badge-amber">Template Fallback</span>'
+        )
+        with st.expander(f"{prd['title']} • {prd['created_at'][:10]} ({'LLM' if gen_src == 'llm' else 'Template'})", expanded=(idx == 0)):
             st.markdown(
                 f"""
                 <div class="prism-card">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
                         <span style="font-size:1.1rem;font-weight:700;color:#0F172A;">{escape_html(prd['title'])}</span>
-                        <span class="prism-badge">{escape_html(prd.get('status', 'draft').upper())}</span>
+                        <div style="display:flex;gap:6px;">
+                            {src_badge}
+                            <span class="prism-badge">{escape_html(prd.get('status', 'draft').upper())}</span>
+                        </div>
                     </div>
                     <div style="font-size:0.88rem;color:#334155;line-height:1.55;">
                         <b>Problem Statement:</b> {escape_html(prd['problem_statement'])}
@@ -98,14 +107,26 @@ def page_prd_generator(api_call, workspace: dict, user: dict):
             for c in prd.get("evidence_citations", []):
                 st.code(c)
 
-            md_text = st.text_area("Editable PRD Document (Markdown)", value=_prd_to_markdown(prd), height=240, key=f"prd_edit_{prd['prd_id']}")
-            st.download_button(
-                "Download PRD (.md)",
-                data=md_text,
-                file_name=f"prd_{prd['prd_id'][:8]}.md",
-                mime="text/markdown",
-                key=f"dl_prd_{prd['prd_id']}",
-            )
+            initial_md = prd.get("markdown_content") or _prd_to_markdown(prd)
+            md_text = st.text_area("Editable PRD Document (Markdown)", value=initial_md, height=240, key=f"prd_edit_{prd['prd_id']}")
+            b_save, b_dl = st.columns([1, 1])
+            with b_save:
+                if st.button("Save PRD Edits", key=f"save_prd_{prd['prd_id']}"):
+                    saved = api_call(
+                        "PATCH",
+                        f"/workspaces/{ws_id}/prds/{prd['prd_id']}",
+                        json={"markdown_content": md_text},
+                    )
+                    if saved:
+                        st.success("PRD edits saved.")
+            with b_dl:
+                st.download_button(
+                    "Download PRD (.md)",
+                    data=md_text,
+                    file_name=f"prd_{prd['prd_id'][:8]}.md",
+                    mime="text/markdown",
+                    key=f"dl_prd_{prd['prd_id']}",
+                )
 
 
 def page_user_stories(api_call, workspace: dict, user: dict):

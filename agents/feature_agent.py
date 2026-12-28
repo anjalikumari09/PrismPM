@@ -1,54 +1,58 @@
-"""Feature Request Aggregation Agent."""
+"""Feature Request Aggregation Agent grounded strictly in actual workspace reviews."""
 
 from typing import Dict, List
 
-THEME_TO_FEATURE_MAP = {
-    "Authentication & SSO": (
-        "Reliable Enterprise SSO & Session Persistence",
-        "Fix Google/SAML/Okta SSO redirect loops, 500 errors on iOS/Safari, and preserve unsaved work across session timeouts.",
-    ),
-    "Performance & Speed": (
-        "Dashboard & Search Performance Optimization",
-        "Reduce p95 dashboard load times, optimize search indexing, and fix bulk CSV import hangs/timeouts.",
-    ),
-    "Reporting & Export": (
-        "Scheduled PDF, CSV & Executive Report Export",
-        "Add reliable PDF, Excel, and large-CSV (>50MB) exports plus scheduled weekly executive report delivery.",
-    ),
-    "Integrations & Sync": (
-        "Two-Way Jira, Linear & Slack Integration",
-        "Enable direct export and two-way sync of approved roadmap items/user stories to Jira, Linear, GitHub, and Slack alerts.",
-    ),
-    "Billing & Pricing": (
-        "Self-Serve Billing, Tax Accuracy & Invoice Portal",
-        "Resolve double-charge/seat-upgrade bugs, fix tax calculation, and allow downloading past PDF invoices.",
-    ),
-    "Security & Permissions": (
-        "Role-Based Access Control (RBAC) & Audit Logs",
-        "Introduce Admin, Editor, and Read-Only Viewer roles per workspace with full audit trail logging.",
-    ),
-    "UI & Dark Mode": (
-        "Dark Mode Theme & UI Polish",
-        "Add optional Dark Mode theme, persistent search filters, and per-workspace notification preferences.",
-    ),
-}
+
+def _summarize_theme_reviews(theme_items: List[Dict], theme_name: str, desc: str) -> str:
+    """Build an evidence-grounded feature description from actual reviews in the theme."""
+    if not theme_items:
+        return desc or f"Address customer feedback grouped under {theme_name}."
+
+    # Prefer negative or request-oriented reviews for the problem description
+    prioritized = sorted(
+        theme_items,
+        key=lambda x: (
+            0 if x.get("sentiment") == "negative" else (1 if x.get("sentiment") == "neutral" else 2),
+            x.get("rating") if x.get("rating") is not None else 3,
+        ),
+    )
+    snippets = []
+    seen = set()
+    for item in prioritized:
+        txt = (item.get("feedback_text") or "").strip()
+        if not txt:
+            continue
+        short = txt[:115].rstrip(".")
+        if short.lower() not in seen:
+            seen.add(short.lower())
+            snippets.append(f'"{short}"')
+        if len(snippets) >= 2:
+            break
+
+    if not snippets:
+        return desc or f"Address customer feedback grouped under {theme_name}."
+    return f"Based on customer feedback for {theme_name}: " + "; ".join(snippets) + "."
 
 
 def group_feature_requests(feedback_items: List[Dict], themes: List[Dict]) -> List[Dict]:
     """
-    Aggregate actionable feature requests from extracted themes and feedback.
-    Excludes pure praise themes and tracks both total mentions and unique customer counts.
+    Aggregate actionable feature requests from extracted themes and actual feedback.
+    Excludes pure praise themes and never invents details absent from the reviews.
     """
+    fb_by_id = {item["feedback_id"]: item for item in feedback_items if item.get("feedback_id")}
     features: List[Dict] = []
+
     for theme in themes:
         t_name = theme["theme_name"]
-        if t_name == "Positive Experience & Support":
+        if t_name == "Positive Experience & Support" or (
+            theme.get("negative_ratio", 0.0) == 0.0 and theme.get("positive_ratio", 0.0) >= 0.8
+        ):
             continue
-        if t_name in THEME_TO_FEATURE_MAP:
-            title, desc = THEME_TO_FEATURE_MAP[t_name]
-        else:
-            title = f"Improve {t_name}"
-            desc = theme.get("description") or f"Address customer requests related to {t_name}."
+
+        sup_ids = theme.get("supporting_feedback_ids") or []
+        theme_items = [fb_by_id[fid] for fid in sup_ids if fid in fb_by_id]
+        title = f"Improve {t_name}"
+        desc = _summarize_theme_reviews(theme_items, t_name, theme.get("description") or "")
 
         features.append(
             {
@@ -58,7 +62,7 @@ def group_feature_requests(feedback_items: List[Dict], themes: List[Dict]) -> Li
                 "request_count": theme["mention_count"],
                 "unique_customer_count": theme["unique_customer_count"],
                 "negative_ratio": theme.get("negative_ratio", 0.0),
-                "supporting_feedback_ids": theme["supporting_feedback_ids"],
+                "supporting_feedback_ids": sup_ids,
             }
         )
 

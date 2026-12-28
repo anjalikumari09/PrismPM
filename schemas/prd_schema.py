@@ -35,12 +35,19 @@ class PRDOut(BaseModel):
     requirements: List[str] = []
     success_metrics: List[str] = []
     evidence_citations: List[str] = []
+    generation_source: str = "template"
+    markdown_content: Optional[str] = None
     user_stories: List[UserStoryOut] = []
     status: str = "draft"
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class PRDUpdateIn(BaseModel):
+    markdown_content: Optional[str] = None
+    status: Optional[str] = None
 
 
 class ChatRequest(BaseModel):
