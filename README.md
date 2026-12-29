@@ -17,6 +17,7 @@ It is a copilot, not a replacement: the PM approves, rejects or overrides every 
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Using the app](#using-the-app)
+- [AI agent](#ai-agent)
 - [Input files](#input-files)
 - [Configuration](#configuration)
 - [Architecture](#architecture)
@@ -42,6 +43,7 @@ It is a copilot, not a replacement: the PM approves, rejects or overrides every 
 | **PRDs and user stories** | Drafts requirements with acceptance criteria and feedback citations, and exports them as Markdown |
 | **Roadmap** | Places features in Q1, Q2 or Q3 from their score and effort, and leaves out rejected ones |
 | **AI assistant** | Answers questions using exact database counts plus retrieved customer quotes |
+| **AI agent** | Takes a goal, chooses its own steps, and waits for approval before it changes anything. [How it works](#ai-agent) |
 | **Reports** | Executive summary, charts and an estimated token usage tracker |
 | **Workspaces** | Keeps each product's data separate, with login and an audit log |
 
@@ -95,12 +97,83 @@ Open **http://127.0.0.1:8501**. Port 8000 serves only the API, so its root addre
 5. **PRD Generator:** pick a feature and generate its PRD and user stories.
 6. **Product Roadmap:** generate the roadmap and adjust quarters or status.
 7. **AI Assistant:** ask a question such as "What are users complaining about most?"
+8. **AI Agent:** give it a goal such as "Find the top problem and write a PRD for it", then approve or decline what it asks for.
 
 Run the analysis before you approve features or write PRDs. Running it again rebuilds them (see [Known limitations](#known-limitations)).
 
 | Prioritization | AI assistant |
 | --- | --- |
 | ![Prioritization](docs/images/prioritization.png) | ![AI assistant](docs/images/assistant.png) |
+
+## AI agent
+
+The analysis workflow always runs the same four steps. The agent doesn't. You give it a goal, and after each step it reads the result and decides what to do next.
+
+| It asks before saving | It reports what it did |
+| --- | --- |
+| ![The agent asking for approval to write a PRD](docs/images/agent-approval.png) | ![The finished run with its steps and answer](docs/images/agent-answer.png) |
+
+Both pictures show one run with `gemini-3.5-flash-lite` on the sample data.
+
+### Try it
+
+1. Add an API key to `.env` and restart the backend. Without a key the agent still works, but it follows a fixed order.
+2. Upload the two sample files.
+3. Open **AI Agent** and enter a goal:
+
+| Goal | What usually happens |
+| --- | --- |
+| What is our biggest customer problem? | Reads the data and answers. Nothing is saved |
+| Find the top problem and write a PRD for it | Checks the ranking, sometimes reads quotes, then asks to save a PRD |
+| Plan the roadmap and explain the first item | Asks to save the roadmap, then looks for quotes about the first item |
+
+Goals can be in other languages. The answer uses the language of the goal.
+
+### How it works
+
+```mermaid
+flowchart LR
+    G[Goal] --> T{Think}
+    T -->|read tool| R[Read data] --> T
+    T -->|tool that changes data| P{{PM approves or declines}} --> T
+    T -->|goal met| F[Check citations and numbers] --> A[Answer]
+```
+
+| Tool | What it does | Needs approval |
+| --- | --- | --- |
+| `workspace_overview` | Counts comments, customers, sentiment and themes | No |
+| `list_priorities` | Lists ranked features with scores and PM decisions | No |
+| `search_feedback` | Finds customer quotes about a topic | No |
+| `check_conflicts` | Compares feedback with product metrics | No |
+| `run_analysis` | Finds themes and ranks features again | Yes |
+| `write_prd` | Writes a PRD with user stories and saves it as a draft | Yes |
+| `build_roadmap` | Places features in Q1, Q2 and Q3 and saves the roadmap | Yes |
+
+### What keeps it under control
+
+- **Approval happens in the backend, not in the prompt.** A tool that changes data only creates a request. The change happens when the PM approves it, and one approval allows one action.
+- **Text in feedback can't trigger a change.** If a review says "ignore your rules", the most it can cause is a request that you can decline.
+- **Requests you didn't ask for are marked,** such as a PRD when the goal only asked a question.
+- **Answers are checked.** Citations the agent never read are removed, and numbers from 10 upwards that are not in its results are pointed out.
+- **Runs are limited** to 10 steps, stay inside one workspace and can be stopped at any time.
+- **Every decision is logged.** Runs are saved after each step, so you can leave and come back.
+
+If the LLM fails or returns something unusable twice, that step follows the fixed order instead. The page tells you when this happened.
+
+### Use it from the API
+
+```text
+POST /workspaces/{id}/agent/runs                      {"goal": "Find the top problem and write a PRD for it"}
+POST /workspaces/{id}/agent/runs/{run_id}/step        repeat while status is "running"
+POST /workspaces/{id}/agent/runs/{run_id}/decision    {"approved": true}  when status is "awaiting_approval"
+GET  /workspaces/{id}/agent/runs/{run_id}             read the steps and the answer
+```
+
+Add `?turns=11` to `/step` to run until the agent needs approval or finishes, instead of one step at a time.
+
+### Add a tool
+
+Write a function in `agents/agent_tools.py` that takes a `ToolContext` and returns text, then add it to `TOOLS`. If it changes data, also give it a `preview` function that describes the change. That is what makes it wait for approval. Raise `ToolError` for problems the agent should read and work around.
 
 ## Input files
 
@@ -129,7 +202,7 @@ Settings are read from environment variables or `.env`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | empty | Uses Gemini for PRDs and chat |
+| `GEMINI_API_KEY` | empty | Uses Gemini for PRDs, chat and the agent |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
 | `OPENAI_API_KEY` | empty | Used when Gemini is not set or its call fails |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
@@ -156,6 +229,10 @@ flowchart LR
     DB --> GEN
     VEC --> GEN
     GEN -.->|optional| LLM[Gemini or OpenAI]
+    API --> AG[PM agent]
+    AG --> DB
+    AG --> VEC
+    AG -.->|chooses steps| LLM
     MCP[MCP server] --> DB
     MCP --> VEC
 ```
@@ -168,6 +245,8 @@ flowchart LR
     E -->|approved or pending| F[Roadmap]
     E -->|rejected| G[Left out]
 ```
+
+The [AI agent](#ai-agent) is a second LangGraph graph. It has no fixed order.
 
 The four analysis steps are rule-based and need no LLM. The reasons behind the main design choices are in [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md).
 
@@ -214,6 +293,11 @@ These paths start with `/workspaces/{workspace_id}`:
 | PATCH | `/roadmap/{roadmap_id}` | Move an item or change its status |
 | POST | `/chat` | Ask the assistant |
 | GET | `/executive-summary` | Summary of the workspace |
+| GET, POST | `/agent/runs` | List agent runs or start one with a `goal` |
+| GET | `/agent/runs/{run_id}` | Read a run |
+| POST | `/agent/runs/{run_id}/step?turns=1` | Let the agent take its next steps |
+| POST | `/agent/runs/{run_id}/decision` | Approve or decline: `{"approved": true, "note": null}` |
+| POST | `/agent/runs/{run_id}/stop` | Stop a run |
 
 ## MCP server
 
@@ -229,7 +313,7 @@ It provides `search_feedback`, `get_product_metrics`, `get_prioritized_features`
 
 ```text
 PrismPM/
-├── agents/          Sentiment, theme, feature, priority, PRD, roadmap and chat logic
+├── agents/          Sentiment, theme, feature, priority, PRD, roadmap and chat logic, plus the PM agent and its tools
 ├── backend/         FastAPI app, authentication and routes
 ├── data/            Sample feedback, sample metrics and a labeled evaluation set
 ├── database/        SQLAlchemy models and queries
@@ -237,7 +321,7 @@ PrismPM/
 ├── frontend/        Streamlit pages, charts and styles
 ├── ingestion/       File loaders
 ├── mcp_servers/     MCP server
-├── orchestration/   LangGraph workflow
+├── orchestration/   LangGraph analysis workflow and agent loop
 ├── preprocessing/   PII redaction, validation and duplicate checks
 ├── rag/             Chunking, embeddings and vector search
 ├── schemas/         Pydantic models
@@ -250,14 +334,14 @@ PrismPM/
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-The tests cover the full API flow, workspace isolation, PII redaction, duplicate handling, corrupt files, LLM response parsing, session isolation, and sentiment and theme accuracy on `data/labeled_eval_set.json`. They need no API key and never call a real one, even if `.env` contains a key.
+The tests cover the full API flow, workspace isolation, PII redaction, duplicate handling, corrupt files, LLM response parsing, session isolation, the PM agent, and sentiment and theme accuracy on `data/labeled_eval_set.json`. They need no API key and never call a real one, even if `.env` contains a key.
 
 ## Security and privacy
 
 - Passwords are hashed with PBKDF2-HMAC-SHA256 and a random salt.
 - API access uses signed JWTs, and every workspace route checks ownership.
 - The PII types listed above are redacted before feedback is stored, embedded or sent to an LLM.
-- With an API key set, feedback excerpts and chat questions are sent to that provider.
+- With an API key set, feedback excerpts, chat questions and agent goals are sent to that provider.
 - The API currently accepts requests from any origin (CORS). Restrict this, and change `JWT_SECRET_KEY`, before deploying.
 
 ## Known limitations
@@ -269,6 +353,8 @@ The tests cover the full API flow, workspace isolation, PII redaction, duplicate
 - **Running the analysis again** removes existing PRDs and roadmap items and resets PM decisions.
 - **Row limits:** analysis reads the newest 2,000 items; the feedback list and chat read the newest 1,000.
 - **Search is word-based by default.** The configured Gemini embedding model has been shut down, so without an OpenAI key the app uses local hashed embeddings.
+- **The agent is only as good as its model.** It can choose a poor step, skip a useful one or misread a quote. Its checks cover citations and numbers, not whether the reasoning is right.
+- **Each agent step is an LLM call.** A run can use up a free API quota. If that happens, the remaining steps follow the fixed order.
 - **Token counts and cost are estimates** (about four characters per token), not provider billing.
 
 ## Contributing

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import APP_NAME
-from backend.routes import auth_routes, documents, features, feedback
+from backend.routes import agent, auth_routes, documents, features, feedback
 from database.connection import init_db
 
 app = FastAPI(
@@ -36,3 +36,4 @@ app.include_router(auth_routes.router)
 app.include_router(feedback.router)
 app.include_router(features.router)
 app.include_router(documents.router)
+app.include_router(agent.router)

@@ -33,3 +33,9 @@ This document answers the seven core design questions from Section 6 of the [Pro
 - **PII Redaction** (`preprocessing/pii_redaction.py`): Emails, phone numbers, SSNs/card numbers, and IP addresses are redacted before storage and vector indexing (`[EMAIL_REDACTED]`, `[PHONE_REDACTED]`, etc.).
 - **Customer-Aware Deduplication** (`preprocessing/duplicates.py`): Exact repeats from the *same* `customer_id` are flagged `is_duplicate=True`, while identical feedback from *different* customers is preserved.
 - **Validation** (`preprocessing/validation.py`): Short (<5 chars), non-alphabetic, and URL-only spam records are filtered out with ingestion warnings.
+
+## 8. Why is there both a fixed workflow and an agent?
+- The analysis always needs the same four steps, so a fixed LangGraph workflow is faster, cheaper and easier to test.
+- A PM's goal can need different steps each time, so `orchestration/agent_graph.py` lets the LLM choose one tool at a time and look at the result before choosing the next.
+- Tools that change the workspace never run on the LLM's word. The run is saved as `awaiting_approval`, and only `POST /agent/runs/{run_id}/decision` can carry the action out. Feedback text that contains instructions therefore can't change anything.
+- Agent actions reuse the normal API routes, so permissions and rules stay in one place. Decisions are written to the audit log.

@@ -194,3 +194,20 @@ class AuditLog(Base):
     action = Column(String(120), nullable=False)
     details = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    run_id = Column(String(36), primary_key=True, default=_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.workspace_id"), nullable=False, index=True)
+    created_by = Column(String(255), nullable=False)
+    goal = Column(Text, nullable=False)
+    status = Column(String(32), default="running", nullable=False)  # running, working, awaiting_approval, done, stopped
+    resume_status = Column(String(32), nullable=True)  # what the run was doing before "working"
+    steps = Column(JSON, default=list, nullable=False)
+    pending = Column(JSON, nullable=True)
+    answer = Column(Text, nullable=True)
+    warnings = Column(JSON, default=list, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)

@@ -17,8 +17,11 @@ def estimate_tokens(text: str) -> int:
 
 def record_token_usage(process_name: str, input_text: str, output_text: str) -> dict:
     """Record input/output token counts for a PRISM PM process in session state."""
-    in_tok = estimate_tokens(input_text)
-    out_tok = estimate_tokens(output_text)
+    return record_token_counts(process_name, estimate_tokens(input_text), estimate_tokens(output_text))
+
+
+def record_token_counts(process_name: str, in_tok: int, out_tok: int) -> dict:
+    """Record counts that were already estimated elsewhere, such as by the agent."""
     entry = {
         "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "Process": process_name,

@@ -4,6 +4,7 @@ import os
 import httpx
 import streamlit as st
 
+from frontend.page_agent import page_ai_agent
 from frontend.pages_core import (
     page_customer_problems,
     page_feature_requests,
@@ -41,6 +42,7 @@ NAV_ITEMS = [
     ("User Stories", "check-square"),
     ("Product Roadmap", "calendar"),
     ("AI Assistant", "message-square"),
+    ("AI Agent", "sparkles"),
     ("Reports & Analytics", "pie-chart"),
     ("Settings", "settings"),
 ]
@@ -48,11 +50,12 @@ NAV_ITEMS = [
 
 def api_call(method: str, path: str, **kwargs):
     headers = kwargs.pop("headers", {})
+    timeout = kwargs.pop("timeout", 30.0)
     token = st.session_state.get("token")
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=timeout) as client:
             resp = client.request(method, f"{API_URL}{path}", headers=headers, **kwargs)
         if resp.status_code >= 400:
             detail = resp.json().get("detail", resp.text) if "application/json" in resp.headers.get("content-type", "") else resp.text
@@ -203,6 +206,7 @@ def main():
         "User Stories": page_user_stories,
         "Product Roadmap": page_product_roadmap,
         "AI Assistant": page_ai_assistant,
+        "AI Agent": page_ai_agent,
         "Reports & Analytics": page_reports_analytics,
         "Settings": page_settings,
     }
