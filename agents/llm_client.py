@@ -70,9 +70,6 @@ def _extract_json_text(raw: str) -> str:
 
 def generate_json(prompt: str, system_prompt: str = "Return valid JSON only.") -> Optional[dict]:
     """Attempt to generate structured JSON from the configured LLM, retrying once on parse failure."""
-    if not has_llm_key():
-        return None
-
     for attempt in range(2):
         raw = generate_text(
             prompt,

@@ -3,6 +3,7 @@
 import io
 from typing import Dict, List
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 
 def extract_text_from_pdf_bytes(content: bytes) -> str:
@@ -10,8 +11,8 @@ def extract_text_from_pdf_bytes(content: bytes) -> str:
         reader = PdfReader(io.BytesIO(content))
         pages = [page.extract_text() or "" for page in reader.pages]
         return "\n".join(pages)
-    except Exception as exc:
-        raise ValueError(f"Invalid or corrupt PDF file: {exc}") from exc
+    except (PyPdfError, Exception) as exc:
+        raise ValueError(f"Could not read the PDF file; it may be corrupted: {exc}") from exc
 
 
 def load_pdf_bytes(content: bytes, default_source: str = "pdf_transcript") -> List[Dict]:

@@ -2,14 +2,17 @@
 
 import io
 from typing import Dict, List
+from zipfile import BadZipFile
+
 from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
 
 
 def load_docx_bytes(content: bytes, default_source: str = "docx_transcript") -> List[Dict]:
     try:
         doc = Document(io.BytesIO(content))
-    except Exception as exc:
-        raise ValueError(f"Invalid or corrupt DOCX file: {exc}") from exc
+    except (BadZipFile, KeyError, PackageNotFoundError, Exception) as exc:
+        raise ValueError(f"Could not read the DOCX file; it may be corrupted: {exc}") from exc
     records: List[Dict] = []
     for para in doc.paragraphs:
         text = para.text.strip()

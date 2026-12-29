@@ -1,55 +1,286 @@
-# PrismPM — AI Product Manager Copilot
+# PRISM PM: AI Product Manager Copilot
 
-**PrismPM** is an evidence-grounded AI Product Manager Copilot built following the [Project Brief](AI_Product_Manager_Copilot_Project_Brief.md) and [System Design & Technology Guide](AI_PM_Copilot_System_Design_Guide%20(1).pdf).
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+![LangGraph](https://img.shields.io/badge/Workflow-LangGraph-1C3C3C)
+![ChromaDB](https://img.shields.io/badge/Vectors-ChromaDB-6E56CF)
 
-> **Core Principle:** The AI acts as a *copilot*, not a replacement for the Product Manager. Every insight, priority score, PRD requirement, and chat answer traces back to real customer feedback and product analytics, with human-in-the-loop controls at every decision point.
+PRISM PM reads customer reviews, support tickets and product metrics, then helps a product manager decide what to build. It groups feedback into themes, ranks features with visible reasoning, and drafts PRDs, user stories and a roadmap that link back to the original feedback.
 
----
+It is a copilot, not a replacement: the PM approves, rejects or overrides every recommendation.
 
-## Architecture Overview
+![Dashboard](docs/images/dashboard.png)
 
-- **Frontend (`frontend/`)**: Streamlit + Plotly interactive dashboard (7 tabs: Ingest, Themes & Evidence, HITL Prioritization, PRDs & User Stories, Roadmap, AI Copilot Chat, Executive Summary).
-- **Backend (`backend/`)**: FastAPI REST API with PBKDF2 password hashing, JWT authentication, and strict `workspace_id` data isolation.
-- **Ingestion & Preprocessing (`ingestion/`, `preprocessing/`)**: Supports CSV, Excel (`.xlsx`), PDF, Word (`.docx`), JSON, and TXT; includes PII redaction, customer-aware deduplication, and spam/invalid record filtering.
-- **Database (`database/`)**: SQLAlchemy ORM supporting SQLite (zero-config default) or PostgreSQL (`DATABASE_URL`), plus `AuditLog` tracking.
-- **RAG Layer (`rag/`)**: Workspace-isolated ChromaDB vector store (`ws_<workspace_id>`) with Gemini/OpenAI embeddings and a deterministic local embedding fallback.
-- **Agents & Orchestration (`agents/`, `orchestration/`)**: LangGraph `StateGraph` coordinating Sentiment, Theme Extraction, Feature Aggregation, Prioritization + Analytics Conflict Detection, PRD & User Story Generation, Roadmap Planning, and Conversational Intelligence. Works with `GEMINI_API_KEY` / `OPENAI_API_KEY` or completely offline via the deterministic fallback engine.
-- **MCP Integration (`mcp_servers/`)**: FastMCP tool definitions (`search_feedback`, `get_product_metrics`, `get_prioritized_features`, `save_prd`).
+## Contents
 
----
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Using the app](#using-the-app)
+- [Input files](#input-files)
+- [Configuration](#configuration)
+- [Architecture](#architecture)
+- [How priority scores work](#how-priority-scores-work)
+- [API reference](#api-reference)
+- [MCP server](#mcp-server)
+- [Project structure](#project-structure)
+- [Tests](#tests)
+- [Security and privacy](#security-and-privacy)
+- [Known limitations](#known-limitations)
+- [Contributing](#contributing)
+- [Contributors](#contributors)
 
-## Quick Start
+## Features
 
-### 1. Create Virtual Environment & Install Dependencies
+| Area | What it does |
+| --- | --- |
+| **Ingestion** | Loads CSV, Excel, JSON, PDF, DOCX and TXT feedback, plus product metrics from CSV, Excel or JSON |
+| **Cleaning** | Redacts emails, phone numbers, card numbers and IP addresses; skips invalid rows; leaves out repeats from the same customer |
+| **Analysis** | Runs sentiment, theme extraction, feature grouping and prioritization as a LangGraph workflow |
+| **Conflict detection** | Warns when a loud request has low real usage, or when metrics confirm a complaint |
+| **Human review** | Approve, reject, add notes or override the score, for one feature or in bulk |
+| **PRDs and user stories** | Drafts requirements with acceptance criteria and feedback citations, and exports them as Markdown |
+| **Roadmap** | Places features in Q1, Q2 or Q3 from their score and effort, and leaves out rejected ones |
+| **AI assistant** | Answers questions using exact database counts plus retrieved customer quotes |
+| **Reports** | Executive summary, charts and an estimated token usage tracker |
+| **Workspaces** | Keeps each product's data separate, with login and an audit log |
+
+It works without an API key. In that case PRDs and chat answers come from built-in templates. With a Gemini or OpenAI key, the LLM writes them.
+
+## Quick start
+
+You need **Python 3.12** and Git. The steps below were tested on Windows 11.
+
+**1. Clone and install**
+
 ```powershell
-python -m venv .venv
+git clone https://github.com/anjalikumari09/PrismPM.git
+cd PrismPM
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. Configure Environment (Optional)
-Copy `.env.example` to `.env` and optionally add `GEMINI_API_KEY` or `OPENAI_API_KEY` (or `DATABASE_URL` for PostgreSQL). PrismPM runs out of the box with local SQLite and offline-capable fallback intelligence if no API key is set.
+On macOS or Linux, use `python3.12 -m venv .venv` and `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`.
 
-### 3. Run the FastAPI Backend
+**2. Add an API key (optional)**
+
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
+Copy-Item .env.example .env
 ```
-API docs will be available at `http://127.0.0.1:8000/docs`.
 
-### 4. Run the Streamlit Dashboard
-In a second terminal:
+Open `.env` and fill in `GEMINI_API_KEY` or `OPENAI_API_KEY`. Git ignores this file, so never put a key in `.env.example`.
+
+**3. Start the backend**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000
+```
+
+**4. Start the dashboard in a second terminal**
+
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run frontend/app.py
 ```
 
-### 5. Try the Sample Dataset
-1. Register an account in the Streamlit UI.
-2. In **Tab 1 (Ingest Data)**, upload `data/sample_feedback.csv` and `data/sample_analytics.csv`.
-3. Click **Run PrismPM Analysis & Prioritization**.
-4. Explore **Themes & Evidence**, **Conflict Alerts**, **HITL Prioritization**, **PRDs & Stories**, **Roadmap**, and **AI Copilot Chat**.
+If Streamlit asks for an email address on its first run, press Enter to skip it.
 
----
+Open **http://127.0.0.1:8501**. Port 8000 serves only the API, so its root address returns `Not Found`. The interactive API docs are at http://127.0.0.1:8000/docs.
 
-## Running Tests
+## Using the app
+
+1. **Create an account.** A default workspace is made for you.
+2. **Upload Feedback:** add `data/sample_feedback.csv` and `data/sample_analytics.csv`, and ingest both.
+3. Click **Run PRISM PM Analysis & Prioritization**.
+4. **Prioritization:** check the reasoning, then approve, reject or override features.
+5. **PRD Generator:** pick a feature and generate its PRD and user stories.
+6. **Product Roadmap:** generate the roadmap and adjust quarters or status.
+7. **AI Assistant:** ask a question such as "What are users complaining about most?"
+
+Run the analysis before you approve features or write PRDs. Running it again rebuilds them (see [Known limitations](#known-limitations)).
+
+| Prioritization | AI assistant |
+| --- | --- |
+| ![Prioritization](docs/images/prioritization.png) | ![AI assistant](docs/images/assistant.png) |
+
+## Input files
+
+**Feedback** (CSV or Excel). Only a text column is required. Column names are matched without regard to case.
+
+| Field | Accepted column names |
+| --- | --- |
+| Text (required) | `feedback_text`, `text`, `feedback`, `comment`, `review`, `issue`, `body`, `message`, `description` |
+| Customer | `customer_id`, `user_id`, `account_id`, `customer`, `author`, `email` |
+| Source | `source`, `channel`, `platform`, `origin` |
+| Rating (1 to 5) | `rating`, `score`, `stars` |
+| Date | `created_at`, `date`, `timestamp`, `submitted_at` |
+
+```csv
+customer_id,source,rating,created_at,feedback_text
+cust_101,app_store,1,2026-11-01,"Login with Google SSO fails with a 500 error"
+```
+
+CSV files must be UTF-8. PDF, DOCX and TXT files are split into one record per line or paragraph.
+
+**Product metrics** (CSV, Excel or JSON) need `metric_name` and `metric_value`. `unit`, `segment`, `period` and `related_theme` are optional. Conflict detection uses `related_theme`, which must match a theme name such as `Authentication & SSO`.
+
+## Configuration
+
+Settings are read from environment variables or `.env`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | empty | Uses Gemini for PRDs and chat |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model name |
+| `OPENAI_API_KEY` | empty | Used when Gemini is not set or its call fails |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `DATABASE_URL` | `sqlite:///./prismpm.db` | Database connection |
+| `CHROMA_PERSIST_DIR` | `./chroma_db` | Vector store folder |
+| `JWT_SECRET_KEY` | development value | Signs login tokens. **Change it before any deployment** |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Login lifetime |
+| `PRISMPM_API_URL` | `http://127.0.0.1:8000` | Backend address used by the dashboard |
+
+To use PostgreSQL, set `DATABASE_URL` and install a driver such as `psycopg2-binary`, which is not in `requirements.txt`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Product manager] --> UI[Streamlit dashboard]
+    UI -->|REST and JWT| API[FastAPI backend]
+    API --> ING[Ingestion and cleaning]
+    ING --> DB[(SQLite)]
+    ING --> VEC[(ChromaDB)]
+    API --> LG[LangGraph workflow]
+    LG --> DB
+    API --> GEN[PRD and chat agents]
+    DB --> GEN
+    VEC --> GEN
+    GEN -.->|optional| LLM[Gemini or OpenAI]
+    MCP[MCP server] --> DB
+    MCP --> VEC
+```
+
+The analysis workflow runs four steps in order, then waits for the PM:
+
+```mermaid
+flowchart LR
+    A[Sentiment] --> B[Theme extraction] --> C[Feature grouping] --> D[Prioritization and conflicts] --> E{{PM review}}
+    E -->|approved or pending| F[Roadmap]
+    E -->|rejected| G[Left out]
+```
+
+The four analysis steps are rule-based and need no LLM. The reasons behind the main design choices are in [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md).
+
+## How priority scores work
+
+```text
+reach          = customers asking for this feature / customers asking for the top feature
+impact         = min(10, 2.5 + 5.5 * reach + 2 * negative_ratio)
+business_value = 5.5 + 2.5 * reach
+                 + 1.5 for each failure or load-time metric linked to the theme
+                 - 2.0 for each linked adoption metric below 10%
+                 (kept between 1 and 10)
+priority_score = 10 * (0.45 * impact + 0.35 * business_value + 0.20 * (11 - effort))
+```
+
+The three weights can be changed before each run. With **Cap Vocal Customer Bias** on, reach counts unique customers, so one person posting ten times counts once. Effort is a fixed estimate per theme.
+
+## API reference
+
+Every route except `/health`, `/auth/register` and `/auth/login` needs an `Authorization: Bearer <token>` header.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Health check |
+| POST | `/auth/register`, `/auth/login` | Create an account or log in |
+| GET | `/auth/me` | Current user |
+| GET, POST | `/workspaces` | List or create workspaces |
+
+These paths start with `/workspaces/{workspace_id}`:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/upload` | Upload a feedback file |
+| GET, POST | `/feedback` | List feedback or add one item |
+| POST | `/analytics/upload` | Upload product metrics |
+| GET, POST | `/analytics` | List metrics or add one |
+| POST | `/analyze` | Run the analysis workflow |
+| GET | `/themes`, `/features`, `/priorities`, `/conflicts` | Read the results |
+| PATCH | `/priorities/{feature_id}` | Save a PM decision |
+| POST | `/generate-prd` | Create a PRD and user stories |
+| GET | `/prds` | List PRDs |
+| POST | `/roadmap/generate` | Build the roadmap |
+| GET | `/roadmap` | Read the roadmap |
+| PATCH | `/roadmap/{roadmap_id}` | Move an item or change its status |
+| POST | `/chat` | Ask the assistant |
+| GET | `/executive-summary` | Summary of the workspace |
+
+## MCP server
+
+PRISM PM can also be used from an MCP client:
+
+```powershell
+.\.venv\Scripts\python.exe -m mcp_servers.product_server
+```
+
+It provides `search_feedback`, `get_product_metrics`, `get_prioritized_features` and `save_prd`. It runs over stdio **without a login check**, so any client that can start it can read every workspace in the local database. Use it only on your own machine. Despite its name, `save_prd` returns a PRD but does not store it.
+
+## Project structure
+
+```text
+PrismPM/
+├── agents/          Sentiment, theme, feature, priority, PRD, roadmap and chat logic
+├── backend/         FastAPI app, authentication and routes
+├── data/            Sample feedback, sample metrics and a labeled evaluation set
+├── database/        SQLAlchemy models and queries
+├── docs/            Design decisions and images
+├── frontend/        Streamlit pages, charts and styles
+├── ingestion/       File loaders
+├── mcp_servers/     MCP server
+├── orchestration/   LangGraph workflow
+├── preprocessing/   PII redaction, validation and duplicate checks
+├── rag/             Chunking, embeddings and vector search
+├── schemas/         Pydantic models
+└── tests/           Automated tests
+```
+
+## Tests
+
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+The tests cover the full API flow, workspace isolation, PII redaction, duplicate handling, corrupt files, LLM response parsing, session isolation, and sentiment and theme accuracy on `data/labeled_eval_set.json`. They need no API key and never call a real one, even if `.env` contains a key.
+
+## Security and privacy
+
+- Passwords are hashed with PBKDF2-HMAC-SHA256 and a random salt.
+- API access uses signed JWTs, and every workspace route checks ownership.
+- The PII types listed above are redacted before feedback is stored, embedded or sent to an LLM.
+- With an API key set, feedback excerpts and chat questions are sent to that provider.
+- The API currently accepts requests from any origin (CORS). Restrict this, and change `JWT_SECRET_KEY`, before deploying.
+
+## Known limitations
+
+- **Themes are a fixed list** written for business software. Reviews of other products mostly fall into "General Product Feedback".
+- **Theme keywords can match inside other words**, for example "excel" inside "excellent".
+- **PRD text can include template details** that are not in the feedback. Check it against the citations.
+- **Names and postal addresses are not redacted.**
+- **Running the analysis again** removes existing PRDs and roadmap items and resets PM decisions.
+- **Row limits:** analysis reads the newest 2,000 items; the feedback list and chat read the newest 1,000.
+- **Search is word-based by default.** The configured Gemini embedding model has been shut down, so without an OpenAI key the app uses local hashed embeddings.
+- **Token counts and cost are estimates** (about four characters per token), not provider billing.
+
+## Contributing
+
+1. Fork the repository and create a branch, such as `fix/theme-matching`.
+2. Make a focused change and add a test for it.
+3. Run the test suite.
+4. Open a pull request that says what changed and how you tested it.
+
+Do not commit `.env`, databases or customer data. The limitations above are good places to start.
+
+## Contributors
+
+- **Anjali Kumari** ([@anjalikumari09](https://github.com/anjalikumari09)): project author
+- **Ankit Dash** ([@ankit848-ai](https://github.com/ankit848-ai)): Windows and Python 3.12 setup, privacy and reliability fixes, tests and documentation

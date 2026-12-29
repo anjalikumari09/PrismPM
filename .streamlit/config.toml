@@ -1,2 +1,3 @@
+# The PRISM PM stylesheet assumes a light background.
 [theme]
 base = "light"

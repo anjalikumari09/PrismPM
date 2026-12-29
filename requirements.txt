@@ -9,14 +9,14 @@ httpx>=0.27.0
 python-dotenv>=1.0.1
 
 # Frontend & Visualization
-streamlit>=1.27.0,<1.37.0
+streamlit>=1.27.0,<1.37.0  # 1.37+ drops st.experimental_rerun
 altair<5.0.0
 plotly>=5.19.0,<6.0.0
 
 # Data Processing & Document Extraction
 pandas>=2.1.0
 numpy>=1.24.0,<2.0.0
-pyarrow>=14.0.0,<22.0.0
+pyarrow>=14.0.0,<22.0.0  # newer releases require numpy 2
 openpyxl>=3.1.2
 pypdf>=4.0.0
 python-docx>=1.1.0
@@ -28,14 +28,14 @@ greenlet==3.0.3
 PyJWT>=2.8.0
 
 # AI, RAG & Orchestration
-chromadb>=1.0.0,<2.0.0
+chromadb>=1.0.0,<2.0.0  # 1.x ships Windows wheels for Python 3.12
 langgraph>=0.0.40,<0.3.0
 langchain-core>=0.1.40,<0.4.0
 google-generativeai>=0.5.0
 openai>=1.14.0
 
 # MCP Server (optional integration)
-mcp>=1.0.0,<2.0.0; python_version >= "3.10"
+mcp>=1.0.0,<2.0.0; python_version >= "3.10"  # 2.x removed mcp.server.fastmcp
 
 # Testing
 pytest>=8.0.0

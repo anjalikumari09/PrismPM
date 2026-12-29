@@ -21,8 +21,7 @@ INTL_PHONE_RE = re.compile(
 
 # Contextual name patterns (e.g., "My name is Raj Kumar", "I am Priya Sharma", "Name: John Doe")
 NAME_CONTEXT_RE = re.compile(
-    r"\b(my\s+name\s+is|i\s+am|i'm|call\s+me|name\s*:)\s+([A-Z][a-z]{1,24}(?:\s+[A-Z][a-z]{1,24}){0,2})",
-    re.IGNORECASE,
+    r"\b((?i:my\s+name\s+is|i\s+am|i'm|call\s+me|name\s*:))\s+([A-Z][a-z]{1,24}(?:\s+[A-Z][a-z]{1,24}){0,2})"
 )
 
 # Contextual address patterns (e.g., "my address is 12 MG Road Cuttack", "living at 45 Park St, Kolkata")
